@@ -753,6 +753,51 @@ pub fn compute_precondition_digest(
 /// Canonical governance execution receipt version.
 pub const GOVERNANCE_RECEIPT_VERSION: u32 = 1;
 
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReplayNonceWindow {
+    pub domain: BytesN<32>,
+    pub next_nonce: u64,
+    pub window_size: u64,
+    pub floor_nonce: u64,
+}
+
+pub const REPLAY_NONCE_WINDOW_VERSION: u32 = 1;
+
+pub fn nonce_is_in_window(nonce: u64, next_nonce: u64, window_size: u64) -> bool {
+    window_size > 0 && nonce >= next_nonce && nonce < next_nonce.saturating_add(window_size)
+}
+
+pub fn asymmetric_timelock(base_delay: u32, risk_increasing: bool) -> u32 {
+    if risk_increasing {
+        base_delay.saturating_mul(2)
+    } else {
+        base_delay
+    }
+}
+
+pub fn nonce_domain(
+    env: &Env,
+    contract: &Address,
+    interface_version: u32,
+    operation: &Symbol,
+    contract_version: u32,
+) -> BytesN<32> {
+    env.crypto()
+        .sha256(
+            &(
+                Symbol::new(env, "earnproof_nonce_domain"),
+                env.ledger().network_id(),
+                contract.clone(),
+                interface_version,
+                operation.clone(),
+                contract_version,
+            )
+                .to_xdr(env),
+        )
+        .to_bytes()
+}
+
 /// Stable, canonical receipt binding proposal execution state, approvals,
 /// action outcome, and resulting configuration version without private data.
 #[contracttype]

@@ -1040,6 +1040,16 @@ impl IssuerRegistryContract {
         )
     }
 
+    pub fn get_nonce_domain(env: Env, operation: Symbol) -> BytesN<32> {
+        earnproof_shared::nonce_domain(
+            &env,
+            &env.current_contract_address(),
+            ISSUER_REGISTRY_INTERFACE_VERSION,
+            &operation,
+            Self::get_contract_version(env),
+        )
+    }
+
     /// Whether this build implements `capability`. Undefined or out-of-range
     /// identifiers report `false`.
     pub fn has_capability(_env: Env, capability: u32) -> bool {

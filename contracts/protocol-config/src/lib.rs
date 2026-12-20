@@ -44,12 +44,29 @@ pub struct ProtocolConfigContract;
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PausedCapabilityBitmap {
+    pub bitmap_version: u32,
+    pub paused: bool,
+    pub available: u64,
+    pub disabled: u64,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SignatureSchemeRegistryVersion {
     pub scheme_id: u32,
     pub name: Symbol,
     pub encoding_version: u32,
     pub active: bool,
     pub retired: bool,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NonceDomainPolicy {
+    pub version: u32,
+    pub window_size: u64,
+    pub domain: BytesN<32>,
 }
 
 #[contracttype]
@@ -1203,6 +1220,40 @@ impl ProtocolConfigContract {
             Self::get_contract_version(env),
             PROTOCOL_CONFIG_CAPABILITIES,
         )
+    }
+
+    pub fn get_paused_capabilities(env: Env) -> PausedCapabilityBitmap {
+        let paused = Self::is_paused(env);
+        let available = if paused { 0 } else { PROTOCOL_CONFIG_CAPABILITIES };
+        PausedCapabilityBitmap {
+            bitmap_version: CAPABILITY_BITMAP_VERSION,
+            paused,
+            available,
+            disabled: PROTOCOL_CONFIG_CAPABILITIES & !available,
+        }
+    }
+
+    pub fn get_nonce_domain(env: Env, operation: Symbol) -> NonceDomainPolicy {
+        let contract_version = Self::get_contract_version(env.clone());
+        NonceDomainPolicy {
+            version: earnproof_shared::REPLAY_NONCE_WINDOW_VERSION,
+            window_size: 64,
+            domain: earnproof_shared::nonce_domain(
+                &env,
+                &env.current_contract_address(),
+                PROTOCOL_CONFIG_INTERFACE_VERSION,
+                &operation,
+                contract_version,
+            ),
+        }
+    }
+
+    pub fn is_nonce_in_window(nonce: u64, next_nonce: u64, window_size: u64) -> bool {
+        earnproof_shared::nonce_is_in_window(nonce, next_nonce, window_size)
+    }
+
+    pub fn timelock_for_change(base_delay: u32, risk_increasing: bool) -> u32 {
+        earnproof_shared::asymmetric_timelock(base_delay, risk_increasing)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range
