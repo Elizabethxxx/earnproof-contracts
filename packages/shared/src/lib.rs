@@ -13,11 +13,16 @@ pub use storage_namespaces::{StorageClass, StorageNamespace, STORAGE_NAMESPACES}
 pub mod error_catalog;
 
 pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
+pub mod batch_digest;
 pub mod capabilities;
 pub mod decommission;
 pub mod deployment_identity;
 pub mod storage_layout;
 
+pub use batch_digest::{
+    BatchCommitment, BatchDigest, BatchOperation, BATCH_DIGEST_VERSION, BATCH_OUTCOME_REGISTERED,
+    BATCH_OUTCOME_REVOKED,
+};
 pub use capabilities::{
     capabilities_are_additive, capabilities_are_valid, capability_bit,
     capability_report, capability_transition_is_allowed, classify_capability_transition,

@@ -5,6 +5,7 @@
 
 #[allow(unused_imports)]
 use earnproof_shared::{
+    BatchCommitment, BatchDigest, BatchOperation,
     consent_withdrawal_commitment, disclosure_consent_commitment, event_checkpoint,
     signed_intent_domain, EventAccumulatorCheckpoint,
     is_interface_compatible, AdminTransferState, AdminTransferStatus, ApprovalQuery,
@@ -135,6 +136,8 @@ enum DataKey {
     /// Monotonic epoch, advanced once per externally visible proof mutation
     /// (registration, revocation, supersession, or archival change).
     RegistryEpoch,
+    /// Digest of the most recent committed proof batch.
+    LatestBatchCommitment,
     /// Greatest ledger timestamp observed by time-gated proof logic.
     ObservedTimestamp,
     /// Bounded auxiliary-payload metadata for a proof registered with a
@@ -311,6 +314,18 @@ pub struct ContractDecommissioned {
 pub struct ProofRegisteredInBatch {
     pub proof_id_hash: BytesN<32>,
     pub issuer_address: Address,
+}
+
+/// Emitted once at the end of every committed proof batch, after its per-item
+/// events. A batch that fails publishes nothing.
+#[contractevent]
+pub struct BatchCommitted {
+    pub operation: BatchOperation,
+    pub item_count: u32,
+    pub state_revision: u32,
+    pub first_event_sequence: u64,
+    pub last_event_sequence: u64,
+    pub digest: BytesN<32>,
 }
 
 /// Emitted once per proof successfully revoked via `revoke_proofs_batch` or
@@ -2342,6 +2357,7 @@ impl ProofRegistryContract {
 
         let now = env.ledger().timestamp();
         let created_ledger = env.ledger().sequence();
+        let mut batch = BatchDigest::new(&env, BatchOperation::Register);
 
         for entry in entries.iter() {
             if entry.schema_version == 0 {
@@ -2406,9 +2422,10 @@ impl ProofRegistryContract {
                 issuer_address: issuer_address.clone(),
             }
             .publish(&env);
+            batch.push_registered(&issuer_address, &entry);
         }
 
-        Ok(())
+        Self::commit_batch(&env, batch)
     }
 
     pub fn commit_evidence_bundle(
@@ -2850,6 +2867,14 @@ impl ProofRegistryContract {
         proof_id_hashes: Vec<BytesN<32>>,
     ) -> Result<(), ProofError> {
         Self::revoke_batch(env, proof_id_hashes, true)
+    }
+
+    /// Commitment to the most recent committed batch, or `None` before the
+    /// first one.
+    pub fn get_latest_batch_commitment(env: Env) -> Option<BatchCommitment> {
+        env.storage()
+            .instance()
+            .get(&DataKey::LatestBatchCommitment)
     }
 
     pub fn preflight_revoke_proofs_batch(
@@ -4670,6 +4695,14 @@ impl ProofRegistryContract {
         } else {
             RevocationActorRole::Issuer
         };
+        let mut batch = BatchDigest::new(
+            &env,
+            if by_admin {
+                BatchOperation::AdminRevoke
+            } else {
+                BatchOperation::IssuerRevoke
+            },
+        );
 
         for proof_id_hash in proof_id_hashes.iter() {
             let key = DataKey::Proof(proof_id_hash.clone());
@@ -4713,6 +4746,7 @@ impl ProofRegistryContract {
                 policy_version,
             );
 
+            batch.push_revoked(&proof_id_hash, &revoked_by, policy_version, role);
             ProofRevokedInBatch {
                 proof_id_hash: proof_id_hash.clone(),
                 revoked_by,
@@ -4723,6 +4757,39 @@ impl ProofRegistryContract {
             .publish(&env);
         }
 
+        Self::commit_batch(&env, batch)
+    }
+
+    /// Seals a fully applied batch: advances the registry epoch once, records
+    /// the digest and publishes it. Runs last, so any earlier failure leaves
+    /// no digest, epoch change or event behind.
+    fn commit_batch(env: &Env, batch: BatchDigest) -> Result<(), ProofError> {
+        let previous_event_sequence = env
+            .storage()
+            .instance()
+            .get::<_, BatchCommitment>(&DataKey::LatestBatchCommitment)
+            .map(|latest| latest.last_event_sequence)
+            .unwrap_or(0);
+        let commitment = batch
+            .seal(
+                env,
+                &env.current_contract_address(),
+                Self::bump_registry_epoch(env),
+                previous_event_sequence,
+            )
+            .ok_or(ProofError::ProofCountOverflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::LatestBatchCommitment, &commitment);
+        BatchCommitted {
+            operation: commitment.operation,
+            item_count: commitment.item_count,
+            state_revision: commitment.state_revision,
+            first_event_sequence: commitment.first_event_sequence,
+            last_event_sequence: commitment.last_event_sequence,
+            digest: commitment.digest,
+        }
+        .publish(env);
         Ok(())
     }
 

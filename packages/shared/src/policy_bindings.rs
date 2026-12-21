@@ -57,7 +57,7 @@ pub enum RevocationActorRole {
 }
 
 impl RevocationActorRole {
-    fn tag(self) -> u8 {
+    pub(crate) fn tag(self) -> u8 {
         match self {
             RevocationActorRole::Issuer => 1,
             RevocationActorRole::Admin => 2,

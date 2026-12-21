@@ -8,6 +8,15 @@
 
   "functions": [
     {
+      "name": "get_latest_batch_commitment",
+      "inputs": [
+        { "name": "env", "type": "Env" }
+      ],
+      "output": "Option<BatchCommitment>",
+      "access": "public",
+      "auth": "none"
+    },
+    {
       "name": "initialize",
       "inputs": [
         { "name": "env", "type": "Env" },
@@ -442,6 +451,12 @@
 
   "events": [
     {
+      "name": "BatchCommitted",
+      "data_type": "{ operation: BatchOperation, item_count: u32, state_revision: u32, first_event_sequence: u64, last_event_sequence: u64, digest: BytesN<32> }",
+      "when": "register_proofs_batch(), revoke_proofs_batch() or admin_revoke_proofs_batch() succeeds",
+      "category": "batch"
+    },
+    {
       "name": "UpgradeAllowlisted",
       "data_type": "{ wasm_hash: BytesN<32>, new_contract_version: u32, approved_by: Address }",
       "when": "approve_upgrade() succeeds",
@@ -486,6 +501,14 @@
   ],
 
   "storage": [
+    {
+      "key": "DataKey::LatestBatchCommitment",
+      "tier": "instance",
+      "value_type": "BatchCommitment",
+      "access": "get_latest_batch_commitment()",
+      "mutated_by": "register_proofs_batch(), revoke_proofs_batch(), admin_revoke_proofs_batch()",
+      "ttl": "extends via extend_instance_ttl()"
+    },
     {
       "key": "DataKey::Admin",
       "tier": "instance",

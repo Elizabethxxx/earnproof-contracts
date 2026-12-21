@@ -11,6 +11,7 @@ doctest = false
 
 [dev-dependencies]
 sha2 = "0.10"
+serde_json = "1"
 issuer-registry = { path = "../../contracts/issuer-registry" }
 proof-registry = { path = "../../contracts/proof-registry" }
 protocol-config = { path = "../../contracts/protocol-config" }

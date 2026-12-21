@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "domain": "earnproof.batch.v1\\0",
+  "network": "testnet",
+  "registry": "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526",
+  "issuer": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX",
+  "admin": "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+  "items": "item i (0-based): proof_id=0x10+i, commitment=0x20+i, proof_type=0x30+i repeated 32 times; schema_version=1; expires_at=5000+i; policy_version=3",
+  "vectors": [
+    {
+      "id": "register-two",
+      "operation": 1,
+      "itemCount": 2,
+      "stateRevision": 7,
+      "firstEventSequence": 1,
+      "lastEventSequence": 2,
+      "digest": "d9760a339984ead627ce19acfbb662e8b6dc6d930e3c1a2d085f9681ccd678e8"
+    },
+    {
+      "id": "register-two-reordered",
+      "operation": 1,
+      "itemCount": 2,
+      "stateRevision": 7,
+      "firstEventSequence": 1,
+      "lastEventSequence": 2,
+      "digest": "9f7b6c2cc10063f200a181e0d025163d462a6e59ffca61d4dd5d575961061a3e"
+    },
+    {
+      "id": "register-one-omitted",
+      "operation": 1,
+      "itemCount": 1,
+      "stateRevision": 7,
+      "firstEventSequence": 1,
+      "lastEventSequence": 1,
+      "digest": "1b00d4719e3a6e8c28cac613045c3d7fded7f765831edfdc625fb78d135b3d9d"
+    },
+    {
+      "id": "issuer-revoke-two",
+      "operation": 2,
+      "itemCount": 2,
+      "stateRevision": 8,
+      "firstEventSequence": 3,
+      "lastEventSequence": 4,
+      "digest": "9082bfdb6927d8965d95f0cb4a7d95260f7619a3ba273c91e304f38950b2a7da"
+    },
+    {
+      "id": "admin-revoke-two",
+      "operation": 3,
+      "itemCount": 2,
+      "stateRevision": 8,
+      "firstEventSequence": 3,
+      "lastEventSequence": 4,
+      "digest": "e421c277d1066333eee7e1f307a16a6e1ae91442ee6994daa586f64ecc525a7d"
+    }
+  ]
+}

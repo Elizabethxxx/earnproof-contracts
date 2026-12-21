@@ -783,6 +783,7 @@ dependencies = [
  "issuer-registry",
  "proof-registry",
  "protocol-config",
+ "serde_json",
  "sha2",
  "soroban-sdk",
 ]
