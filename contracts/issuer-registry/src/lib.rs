@@ -1,6 +1,7 @@
 #![no_std]
 
 use earnproof_shared::{
+    deadlines::is_reached,
     build_feature_flags, build_features, BuildFeatures,
     AdminTransferState, AdminTransferStatus, CompromisedSigningKeyRecord, ContractError,
     signed_intent_domain,
@@ -807,11 +808,12 @@ impl IssuerRegistryContract {
             .instance()
             .get(&DataKey::PendingAdminExpiresAt)
             .unwrap_or(0);
-        let state = if expires_at_ledger == 0 || env.ledger().sequence() >= expires_at_ledger {
-            AdminTransferState::Expired
-        } else {
-            AdminTransferState::Pending
-        };
+        let state =
+            if expires_at_ledger == 0 || is_reached(env.ledger().sequence(), expires_at_ledger) {
+                AdminTransferState::Expired
+            } else {
+                AdminTransferState::Pending
+            };
         AdminTransferStatus {
             state,
             pending_admin: Some(pending_admin),
@@ -948,11 +950,12 @@ impl IssuerRegistryContract {
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
             Some(record) => {
-                let state = if env.ledger().sequence() >= record.earliest_activation_ledger {
-                    SuccessorState::Ready
-                } else {
-                    SuccessorState::Pending
-                };
+                let state =
+                    if is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
+                        SuccessorState::Ready
+                    } else {
+                        SuccessorState::Pending
+                    };
                 SuccessorStatus {
                     state,
                     successor: Some(record.successor),
@@ -993,7 +996,7 @@ impl IssuerRegistryContract {
             .instance()
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
-            if env.ledger().sequence() < record.earliest_activation_ledger {
+            if !is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
                 return Err(IssuerError::InvalidTransition);
             }
         }
@@ -2526,7 +2529,7 @@ impl IssuerRegistryContract {
             .persistent()
             .get(&pending_key)
             .ok_or(IssuerError::InvalidTransition)?;
-        if env.ledger().sequence() >= pending.expires_at_ledger {
+        if is_reached(env.ledger().sequence(), pending.expires_at_ledger) {
             return Err(IssuerError::InvalidTransition);
         }
         let issuer_key = DataKey::Issuer(issuer_id_hash.clone());
@@ -3366,14 +3369,14 @@ impl IssuerRegistryContract {
         let current_ledger = env.ledger().sequence();
 
         // Check timelock: too early
-        if current_ledger < approval.earliest_execution {
+        if !is_reached(current_ledger, approval.earliest_execution) {
             return Err(ContractError::UpgradeTimelockNotElapsed);
         }
 
         assert!(old_version >= 1, "invalid pre-upgrade version invariant");
 
         // Check expiry: too late
-        if current_ledger >= approval.expires_at {
+        if is_reached(current_ledger, approval.expires_at) {
             // Approval expired ? leave state unchanged
             // Caller must re-approve
             return Err(ContractError::UpgradeApprovalExpired);

@@ -14,6 +14,9 @@
 extern crate std;
 
 #[cfg(test)]
+mod boundaries;
+
+#[cfg(test)]
 mod tests {
     use earnproof_shared::{
         DisputeFilingAnchor, DisputeFilingPolicy, DisputeFilingStatus, ProofError, ProofStatus,

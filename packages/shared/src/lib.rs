@@ -18,6 +18,7 @@ pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
 pub mod batch_digest;
 pub mod build_features;
 pub mod capabilities;
+pub mod deadlines;
 pub mod decommission;
 pub mod deployment_identity;
 pub mod storage_layout;
@@ -1041,15 +1042,15 @@ pub struct GovernanceRoleAssignment {
 
 impl GovernanceRoleAssignment {
     pub fn is_active_at(&self, ledger: u32) -> bool {
-        ledger >= self.activation_ledger
+        deadlines::is_reached(ledger, self.activation_ledger)
             && self
                 .expiration_ledger
-                .map(|expiration| ledger < expiration)
+                .map(|expiration| !deadlines::is_reached(ledger, expiration))
                 .unwrap_or(true)
     }
 
     pub fn is_pending_at(&self, ledger: u32) -> bool {
-        ledger < self.activation_ledger
+        !deadlines::is_reached(ledger, self.activation_ledger)
     }
 
     pub fn state_at(&self, ledger: u32) -> GovernanceAssignmentState {
