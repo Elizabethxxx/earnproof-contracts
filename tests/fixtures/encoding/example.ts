@@ -104,3 +104,36 @@ console.log(JSON.stringify({
 		subjectPseudonym,
 	).toString("hex"),
 }, null, 2));
+
+const crc16 = (bytes: Buffer) => {
+	let crc = 0;
+	for (const byte of bytes) {
+		crc ^= byte << 8;
+		for (let bit = 0; bit < 8; bit += 1) {
+			crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xffff;
+		}
+	}
+	return crc;
+};
+/** Kind byte then payload. Compare results with Buffer.compare to sort addresses. */
+const canonicalAddress = (strkey: string) => {
+	if (!/^[A-Z2-7]{56}$/.test(strkey) || strkey.length !== 56) throw new Error("Invalid address text");
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+	const bits = [...strkey].map((character) => alphabet.indexOf(character).toString(2).padStart(5, "0")).join("");
+	const raw = Buffer.from(bits.match(/.{8}/g)!.map((byte) => parseInt(byte, 2)));
+	if (crc16(raw.subarray(0, 33)) !== raw.readUInt16LE(33)) throw new Error("Invalid address checksum");
+	const kind = new Map([[6 << 3, 0], [2 << 3, 1]]).get(raw[0]);
+	if (kind === undefined) throw new Error("Unsupported address kind");
+	return Buffer.concat([Buffer.from([kind]), raw.subarray(1, 33)]);
+};
+const addressHash = (passphrase: string, strkey: string) => domainHash(
+	ascii("earnproof.address.v1\0"),
+	domainHash(ascii(passphrase)),
+	canonicalAddress(strkey),
+);
+const accountAddress = "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX";
+console.log(JSON.stringify({
+	canonical: canonicalAddress(accountAddress).toString("hex"),
+	testnet: addressHash(networkPassphrase, accountAddress).toString("hex"),
+	public: addressHash("Public Global Stellar Network ; September 2015", accountAddress).toString("hex"),
+}, null, 2));

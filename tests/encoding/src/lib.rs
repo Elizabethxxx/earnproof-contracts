@@ -16,6 +16,9 @@ mod governance_receipts;
 mod canonical_map;
 
 #[cfg(test)]
+mod address_encoding;
+
+#[cfg(test)]
 mod batch_digest;
 
 #[cfg(test)]

@@ -12,6 +12,8 @@ pub use policy_bindings::*;
 pub use storage_namespaces::{StorageClass, StorageNamespace, STORAGE_NAMESPACES};
 pub mod error_catalog;
 
+pub mod address_encoding;
+
 pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
 pub mod batch_digest;
 pub mod build_features;
