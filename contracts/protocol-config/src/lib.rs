@@ -2675,6 +2675,25 @@ impl ProtocolConfigContract {
             .unwrap_or(false)
     }
 
+    pub fn purge_expired_emergency_authorizations(
+        env: Env,
+        proposal_ids: Vec<BytesN<32>>,
+    ) -> Result<u32, ContractError> {
+        if proposal_ids.len() > 50 {
+            return Err(ContractError::InvalidInput);
+        }
+        let mut purged = 0u32;
+        for proposal_id in proposal_ids.iter() {
+            if Self::is_emergency_authorization_expired(env.clone(), proposal_id.clone()) {
+                env.storage()
+                    .persistent()
+                    .remove(&DataKey::EmergencyActionProposal(proposal_id));
+                purged = purged.saturating_add(1);
+            }
+        }
+        Ok(purged)
+    }
+
     pub fn approve_emergency_action(
         env: Env,
         proposal_id: BytesN<32>,
@@ -2952,6 +2971,13 @@ impl ProtocolConfigContract {
         Ok(out)
     }
 
+    pub fn get_governance_proposal_count(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::CriticalActionProposalCount)
+            .unwrap_or(0)
+    }
+
     pub fn get_governance_proposals_page(
         env: Env,
         cursor: u32,
@@ -2959,12 +2985,7 @@ impl ProtocolConfigContract {
     ) -> Result<(Vec<GovernanceProposalSummary>, u32, bool), ContractError> {
         let proposals = Self::get_governance_proposals(env.clone(), cursor, limit)?;
         let next_cursor = cursor.saturating_add(proposals.len());
-        let total = env
-            .storage()
-            .instance()
-            .get::<_, u32>(&DataKey::CriticalActionProposalCount)
-            .unwrap_or(0);
-        Ok((proposals, next_cursor, next_cursor >= total))
+        Ok((proposals, next_cursor, next_cursor >= Self::get_governance_proposal_count(env)))
     }
 
     /// Returns the domain metadata for a V1 proposal, or `None` for a legacy
@@ -3691,6 +3712,24 @@ impl ProtocolConfigContract {
         wasm_hash: BytesN<32>,
     ) -> Option<UpgradeSourceAttestation> {
         env.storage().persistent().get(&DataKey::UpgradeSourceAttestation(wasm_hash))
+    }
+
+    pub fn validate_upgrade_provenance(
+        env: Env,
+        wasm_hash: BytesN<32>,
+        source_attestation_hash: BytesN<32>,
+    ) -> Result<bool, ContractError> {
+        let attestation = Self::get_upgrade_source_attestation(env.clone(), wasm_hash.clone())
+            .ok_or(ContractError::InvalidState)?;
+        if attestation.source_attestation_hash != source_attestation_hash {
+            return Err(ContractError::InvalidInput);
+        }
+        if !Self::is_upgrade_allowed(env.clone(), wasm_hash)
+            || Self::get_build_provenance_root(env).is_none()
+        {
+            return Err(ContractError::InvalidState);
+        }
+        Ok(true)
     }
 
     pub fn is_upgrade_attestation_bound(env: Env, wasm_hash: BytesN<32>) -> bool {
