@@ -175,6 +175,7 @@ enum DataKey {
     MigrationFinalCheckpoint,
     /// Governance-triggered invariant audit receipt.
     GovernanceInvariantReceipt(BytesN<32>),
+    EventAccumulatorCheckpoint(EventDomain),
     /// Monotonic sequence per privileged operation domain.
     PrivilegedActionSequence(Symbol),
     /// Pending guardian set and its activation delay.
@@ -3596,6 +3597,28 @@ impl ProtocolConfigContract {
         })
     }
 
+    /// Persists an event accumulator checkpoint so indexers can resume from a
+    /// durable, explicitly committed anchor.
+    pub fn commit_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Result<EventAccumulatorCheckpoint, ContractError> {
+        let checkpoint = Self::get_event_accumulator_checkpoint(env.clone(), domain)?;
+        env.storage()
+            .persistent()
+            .set(&DataKey::EventAccumulatorCheckpoint(domain), &checkpoint);
+        Ok(checkpoint)
+    }
+
+    pub fn get_committed_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Option<EventAccumulatorCheckpoint> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::EventAccumulatorCheckpoint(domain))
+    }
+
     /// Total number of change-history entries ever appended. Also the cursor
     /// value a caller should pass to `get_config_history` to read only
     /// entries recorded after the most recent page it consumed.
@@ -3707,6 +3730,17 @@ impl ProtocolConfigContract {
             return Err(ContractError::InvalidState);
         }
         Ok(true)
+    }
+
+    pub fn is_upgrade_attestation_bound(env: Env, wasm_hash: BytesN<32>) -> bool {
+        env.storage()
+            .persistent()
+            .has(&DataKey::UpgradeSourceAttestation(wasm_hash))
+            && Self::get_build_provenance_root(env).is_some()
+    }
+
+    pub fn get_build_provenance_commitment(env: Env) -> Option<BytesN<32>> {
+        Self::get_build_provenance_root(env).map(|record| record.root)
     }
 
     /// Admin-only: add `wasm_hash` to the upgrade allowlist and record the

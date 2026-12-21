@@ -112,6 +112,7 @@ enum DataKey {
     ConsentWithdrawal(u64),
     /// Marks a (proof, policy) pair as withdrawn; stores the withdrawal sequence.
     ConsentWithdrawalIndex(BytesN<32>, BytesN<32>),
+    EventAccumulatorCheckpoint(EventDomain),
     Successor,
     SuccessorActivationDelay,
     SuccessorNomination,
@@ -857,6 +858,26 @@ impl ProofRegistryContract {
             sequence: range.latest_emitted,
             accumulator,
         })
+    }
+
+    pub fn commit_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Result<EventAccumulatorCheckpoint, ProofError> {
+        let checkpoint = Self::get_event_accumulator_checkpoint(env.clone(), domain)?;
+        env.storage()
+            .persistent()
+            .set(&DataKey::EventAccumulatorCheckpoint(domain), &checkpoint);
+        Ok(checkpoint)
+    }
+
+    pub fn get_committed_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Option<EventAccumulatorCheckpoint> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::EventAccumulatorCheckpoint(domain))
     }
 
     fn ensure_not_decommissioned(env: &Env) -> Result<(), ProofError> {
