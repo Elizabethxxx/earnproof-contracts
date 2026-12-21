@@ -16,6 +16,7 @@ pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
 pub mod capabilities;
 pub mod decommission;
 pub mod deployment_identity;
+pub mod query_snapshot;
 pub mod storage_layout;
 
 pub use capabilities::{
@@ -32,6 +33,10 @@ pub use decommission::{
 pub use deployment_identity::{
     dependency_identity_matches, deployment_identity, deployment_identity_commitment,
     is_valid_deployment_domain, DeploymentIdentity, DEPLOYMENT_IDENTITY_VERSION,
+};
+pub use query_snapshot::{
+    build_snapshot_id, validate_snapshot, QuerySnapshotId, SnapshotError, MAX_SNAPSHOT_DOMAINS,
+    QUERY_SNAPSHOT_VERSION,
 };
 pub use storage_layout::{
     is_reviewed_layout_migration, next_layout_step, storage_layout_status,
