@@ -12,12 +12,25 @@ pub use policy_bindings::*;
 pub use storage_namespaces::{StorageClass, StorageNamespace, STORAGE_NAMESPACES};
 pub mod error_catalog;
 
+pub mod address_encoding;
+
 pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
+pub mod batch_digest;
+pub mod build_features;
 pub mod capabilities;
+pub mod deadlines;
 pub mod decommission;
 pub mod deployment_identity;
 pub mod storage_layout;
 
+pub use batch_digest::{
+    BatchCommitment, BatchDigest, BatchOperation, BATCH_DIGEST_VERSION, BATCH_OUTCOME_REGISTERED,
+    BATCH_OUTCOME_REVOKED,
+};
+pub use build_features::{
+    build_feature_flags, build_features, is_release_build, BuildFeatures, BUILD_FEATURES_VERSION,
+    BUILD_FLAG_DEBUG_ASSERTIONS, BUILD_FLAG_UPGRADE_STUBBED, KNOWN_BUILD_FLAGS_V1,
+};
 pub use capabilities::{
     capabilities_are_additive, capabilities_are_valid, capability_bit,
     capability_report, capability_transition_is_allowed, classify_capability_transition,
@@ -696,10 +709,13 @@ impl InterfaceVersion {
 ///
 /// 1.2.0 adds `get_capabilities`, `has_capability`, `get_storage_layout`,
 /// `get_deployment_identity`, and the decommission grace entrypoints.
-pub const ISSUER_REGISTRY_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 2, 0);
+/// 1.3.0 adds `get_build_features`.
+pub const ISSUER_REGISTRY_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 3, 0);
 
 /// The interface version implemented by `protocol-config`.
-pub const PROTOCOL_CONFIG_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 3, 0);
+///
+/// 1.4.0 adds `get_build_features`.
+pub const PROTOCOL_CONFIG_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 4, 0);
 
 /// Machine-readable bounds on supported event schema registry versions.
 #[contracttype]
@@ -1026,15 +1042,15 @@ pub struct GovernanceRoleAssignment {
 
 impl GovernanceRoleAssignment {
     pub fn is_active_at(&self, ledger: u32) -> bool {
-        ledger >= self.activation_ledger
+        deadlines::is_reached(ledger, self.activation_ledger)
             && self
                 .expiration_ledger
-                .map(|expiration| ledger < expiration)
+                .map(|expiration| !deadlines::is_reached(ledger, expiration))
                 .unwrap_or(true)
     }
 
     pub fn is_pending_at(&self, ledger: u32) -> bool {
-        ledger < self.activation_ledger
+        !deadlines::is_reached(ledger, self.activation_ledger)
     }
 
     pub fn state_at(&self, ledger: u32) -> GovernanceAssignmentState {

@@ -1,6 +1,8 @@
 #![no_std]
 
 use earnproof_shared::{
+    deadlines::is_reached,
+    build_feature_flags, build_features, BuildFeatures,
     event_checkpoint, oldest_retained_sequence, signed_intent_domain, AdminTransferState, AdminTransferStatus,
     ConfigChangeCategory, ConfigChangeSummary, ContractError, CriticalAction, CriticalActionPolicy,
     CriticalActionProposal, GovernanceProposalSummary, BuildProvenanceRoot,
@@ -38,6 +40,10 @@ use soroban_sdk::{
     contract, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env, Symbol,
     Vec,
 };
+
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(cfg!(test), cfg!(debug_assertions));
 
 #[contract]
 pub struct ProtocolConfigContract;
@@ -795,11 +801,12 @@ impl ProtocolConfigContract {
             .instance()
             .get(&DataKey::PendingAdminExpiresAt)
             .unwrap_or(0);
-        let state = if expires_at_ledger == 0 || env.ledger().sequence() >= expires_at_ledger {
-            AdminTransferState::Expired
-        } else {
-            AdminTransferState::Pending
-        };
+        let state =
+            if expires_at_ledger == 0 || is_reached(env.ledger().sequence(), expires_at_ledger) {
+                AdminTransferState::Expired
+            } else {
+                AdminTransferState::Pending
+            };
         AdminTransferStatus {
             state,
             pending_admin: Some(pending_admin),
@@ -1135,11 +1142,12 @@ impl ProtocolConfigContract {
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
             Some(record) => {
-                let state = if env.ledger().sequence() >= record.earliest_activation_ledger {
-                    SuccessorState::Ready
-                } else {
-                    SuccessorState::Pending
-                };
+                let state =
+                    if is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
+                        SuccessorState::Ready
+                    } else {
+                        SuccessorState::Pending
+                    };
                 SuccessorStatus {
                     state,
                     successor: Some(record.successor),
@@ -1180,7 +1188,7 @@ impl ProtocolConfigContract {
             .instance()
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
-            if env.ledger().sequence() < record.earliest_activation_ledger {
+            if !is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
                 return Err(ContractError::UpgradeTimelockNotElapsed);
             }
         }
@@ -1255,6 +1263,12 @@ impl ProtocolConfigContract {
 
     pub fn timelock_for_change(base_delay: u32, risk_increasing: bool) -> u32 {
         earnproof_shared::asymmetric_timelock(base_delay, risk_increasing)
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range
@@ -2662,7 +2676,7 @@ impl ProtocolConfigContract {
             .persistent()
             .get(&key)
             .ok_or(ContractError::ApprovalProposalNotFound)?;
-        if env.ledger().sequence() < proposal.expires_at {
+        if !is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::ApprovalProposalExpired);
         }
         env.storage().persistent().remove(&key);
@@ -2671,7 +2685,7 @@ impl ProtocolConfigContract {
 
     pub fn is_emergency_authorization_expired(env: Env, proposal_id: BytesN<32>) -> bool {
         Self::get_emergency_proposal(env.clone(), proposal_id)
-            .map(|proposal| env.ledger().sequence() >= proposal.expires_at)
+            .map(|proposal| is_reached(env.ledger().sequence(), proposal.expires_at))
             .unwrap_or(false)
     }
 
@@ -4760,7 +4774,7 @@ impl ProtocolConfigContract {
         env: &Env,
         proposal: &CriticalActionProposal,
     ) -> Result<(), ContractError> {
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::ApprovalProposalExpired);
         }
         Ok(())
@@ -4770,7 +4784,7 @@ impl ProtocolConfigContract {
         env: &Env,
         proposal: &EmergencyActionProposal,
     ) -> Result<(), ContractError> {
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::ApprovalProposalExpired);
         }
         Ok(())
@@ -4849,7 +4863,7 @@ impl ProtocolConfigContract {
         proposal: &CriticalActionProposal,
         signer: &Address,
     ) -> GovernanceApprovalEligibility {
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return GovernanceApprovalEligibility::ProposalExpired;
         }
         if proposal.approvals.contains(signer) {
@@ -7611,7 +7625,7 @@ mod test {
         let proposal = Self::get_multi_action_proposal(env.clone(), proposal_id.clone())
             .ok_or(ContractError::MultiActionProposalNotFound)?;
 
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::MultiActionProposalExpired);
         }
 
@@ -7671,7 +7685,7 @@ mod test {
         let proposal = Self::get_multi_action_proposal(env.clone(), proposal_id.clone())
             .ok_or(ContractError::MultiActionProposalNotFound)?;
 
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::MultiActionProposalExpired);
         }
 

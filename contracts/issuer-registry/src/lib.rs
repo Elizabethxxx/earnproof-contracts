@@ -1,6 +1,8 @@
 #![no_std]
 
 use earnproof_shared::{
+    deadlines::is_reached,
+    build_feature_flags, build_features, BuildFeatures,
     AdminTransferState, AdminTransferStatus, CompromisedSigningKeyRecord, ContractError,
     signed_intent_domain,
     GenesisRecord, GovernanceAssignmentState, GovernanceRole, GovernanceRoleAssignment,
@@ -25,6 +27,10 @@ use soroban_sdk::{contract, contractevent, contractimpl, contracttype, Address, 
 
 const ISSUER_ROTATION_EXPIRY_LEDGERS: u32 = 518_400;
 const MAX_BULK_SUSPENSION_BATCH: u32 = 20;
+
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(cfg!(test), cfg!(debug_assertions));
 
 #[contract]
 pub struct IssuerRegistryContract;
@@ -802,11 +808,12 @@ impl IssuerRegistryContract {
             .instance()
             .get(&DataKey::PendingAdminExpiresAt)
             .unwrap_or(0);
-        let state = if expires_at_ledger == 0 || env.ledger().sequence() >= expires_at_ledger {
-            AdminTransferState::Expired
-        } else {
-            AdminTransferState::Pending
-        };
+        let state =
+            if expires_at_ledger == 0 || is_reached(env.ledger().sequence(), expires_at_ledger) {
+                AdminTransferState::Expired
+            } else {
+                AdminTransferState::Pending
+            };
         AdminTransferStatus {
             state,
             pending_admin: Some(pending_admin),
@@ -943,11 +950,12 @@ impl IssuerRegistryContract {
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
             Some(record) => {
-                let state = if env.ledger().sequence() >= record.earliest_activation_ledger {
-                    SuccessorState::Ready
-                } else {
-                    SuccessorState::Pending
-                };
+                let state =
+                    if is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
+                        SuccessorState::Ready
+                    } else {
+                        SuccessorState::Pending
+                    };
                 SuccessorStatus {
                     state,
                     successor: Some(record.successor),
@@ -988,7 +996,7 @@ impl IssuerRegistryContract {
             .instance()
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
-            if env.ledger().sequence() < record.earliest_activation_ledger {
+            if !is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
                 return Err(IssuerError::InvalidTransition);
             }
         }
@@ -1048,6 +1056,12 @@ impl IssuerRegistryContract {
             &operation,
             Self::get_contract_version(env),
         )
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range
@@ -2515,7 +2529,7 @@ impl IssuerRegistryContract {
             .persistent()
             .get(&pending_key)
             .ok_or(IssuerError::InvalidTransition)?;
-        if env.ledger().sequence() >= pending.expires_at_ledger {
+        if is_reached(env.ledger().sequence(), pending.expires_at_ledger) {
             return Err(IssuerError::InvalidTransition);
         }
         let issuer_key = DataKey::Issuer(issuer_id_hash.clone());
@@ -3355,14 +3369,14 @@ impl IssuerRegistryContract {
         let current_ledger = env.ledger().sequence();
 
         // Check timelock: too early
-        if current_ledger < approval.earliest_execution {
+        if !is_reached(current_ledger, approval.earliest_execution) {
             return Err(ContractError::UpgradeTimelockNotElapsed);
         }
 
         assert!(old_version >= 1, "invalid pre-upgrade version invariant");
 
         // Check expiry: too late
-        if current_ledger >= approval.expires_at {
+        if is_reached(current_ledger, approval.expires_at) {
             // Approval expired ? leave state unchanged
             // Caller must re-approve
             return Err(ContractError::UpgradeApprovalExpired);

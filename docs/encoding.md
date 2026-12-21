@@ -29,6 +29,34 @@ normative valid, permuted, UTF-8, duplicate, and unsupported-type vectors are
 in [canonical-map-v1.json](../tests/fixtures/encoding/canonical-map-v1.json),
 with independent Rust and TypeScript implementations in `tests/encoding`.
 
+## Canonical addresses (version 1)
+
+An address has one accepted text form: the 56-character StrKey in upper case
+with a valid checksum. Accounts start with `G` and contracts with `C`. Lower
+case, spaces, `=` padding, hexadecimal payloads, muxed accounts (`M`) and every
+other StrKey kind are rejected. Clients must reject such text, not correct it.
+
+The canonical bytes are one kind byte (`0` account, `1` contract) followed by
+the 32-byte payload.
+
+**Order.** Sort by canonical bytes, unsigned. Accounts therefore come before
+contracts. Do not sort the StrKey text: that puts `C` before `G` and gives a
+different order from the one Soroban uses for `Address`.
+
+**Hash.** SHA-256 over the domain `earnproof.address.v1\0`, the 32-byte network
+id (SHA-256 of the network passphrase), and the canonical bytes. A StrKey is the
+same on every network, so the network id is what makes a hash from another
+network fail to match.
+
+`parse_canonical_address` in `packages/shared/src/address_encoding.rs` returns
+`None` for invalid text, where `Address::from_string` would trap. Existing
+commitments that embed the StrKey text keep their published format.
+
+The normative valid and invalid vectors are in
+[address-v1.json](../tests/fixtures/encoding/address-v1.json), with a Rust
+implementation in `packages/shared` and a TypeScript one in
+[example.ts](../tests/fixtures/encoding/example.ts).
+
 ## Proof commitment algorithms
 
 The algorithm identifier is stored with each proof and is never inferred from

@@ -29,7 +29,7 @@ use soroban_sdk::contracttype;
 pub const CAPABILITY_BITMAP_VERSION: u32 = 1;
 
 /// Number of capability identifiers defined for bitmap version 1.
-pub const CAPABILITY_COUNT_V1: u32 = 24;
+pub const CAPABILITY_COUNT_V1: u32 = 25;
 
 /// Every bit defined for bitmap version 1. Bits above this mask are reserved.
 pub const KNOWN_CAPABILITIES_V1: u64 = (1u64 << CAPABILITY_COUNT_V1) - 1;
@@ -83,6 +83,8 @@ pub const CAP_DEPLOYMENT_IDENTITY: u32 = 21;
 pub const CAP_DEPENDENCY_IDENTITY_VALIDATION: u32 = 22;
 /// Bounded read-only decommission grace period.
 pub const CAP_DECOMMISSION_GRACE: u32 = 23;
+/// Compile-time build feature flags (`get_build_features`).
+pub const CAP_BUILD_FEATURES: u32 = 24;
 
 /// One governed capability identifier.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -128,6 +130,7 @@ pub const CAPABILITY_REGISTRY: [CapabilitySpec; CAPABILITY_COUNT_V1 as usize] = 
         "dependency_identity_validation",
     ),
     spec(CAP_DECOMMISSION_GRACE, "decommission_grace"),
+    spec(CAP_BUILD_FEATURES, "build_features"),
 ];
 
 const fn spec(id: u32, name: &'static str) -> CapabilitySpec {
@@ -163,7 +166,8 @@ pub const ISSUER_REGISTRY_CAPABILITIES: u64 = capability_bit(CAP_INTERFACE_VERSI
     | capability_bit(CAP_CAPABILITY_BITMAP)
     | capability_bit(CAP_STORAGE_LAYOUT_QUERY)
     | capability_bit(CAP_DEPLOYMENT_IDENTITY)
-    | capability_bit(CAP_DECOMMISSION_GRACE);
+    | capability_bit(CAP_DECOMMISSION_GRACE)
+    | capability_bit(CAP_BUILD_FEATURES);
 
 /// Capabilities implemented by `proof-registry`.
 pub const PROOF_REGISTRY_CAPABILITIES: u64 = capability_bit(CAP_TWO_STEP_ADMIN_TRANSFER)
@@ -180,7 +184,8 @@ pub const PROOF_REGISTRY_CAPABILITIES: u64 = capability_bit(CAP_TWO_STEP_ADMIN_T
     | capability_bit(CAP_STORAGE_LAYOUT_QUERY)
     | capability_bit(CAP_DEPLOYMENT_IDENTITY)
     | capability_bit(CAP_DEPENDENCY_IDENTITY_VALIDATION)
-    | capability_bit(CAP_DECOMMISSION_GRACE);
+    | capability_bit(CAP_DECOMMISSION_GRACE)
+    | capability_bit(CAP_BUILD_FEATURES);
 
 /// Capabilities implemented by `protocol-config`.
 pub const PROTOCOL_CONFIG_CAPABILITIES: u64 = capability_bit(CAP_INTERFACE_VERSION_QUERY)
@@ -197,7 +202,8 @@ pub const PROTOCOL_CONFIG_CAPABILITIES: u64 = capability_bit(CAP_INTERFACE_VERSI
     | capability_bit(CAP_CAPABILITY_BITMAP)
     | capability_bit(CAP_STORAGE_LAYOUT_QUERY)
     | capability_bit(CAP_DEPLOYMENT_IDENTITY)
-    | capability_bit(CAP_DECOMMISSION_GRACE);
+    | capability_bit(CAP_DECOMMISSION_GRACE)
+    | capability_bit(CAP_BUILD_FEATURES);
 
 /// Versioned capability report returned by every contract's `get_capabilities`.
 #[contracttype]

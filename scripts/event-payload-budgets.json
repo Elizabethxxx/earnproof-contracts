@@ -11,6 +11,7 @@
     "proof-registry/PauseAcknowledged": 2048,
     "proof-registry/PauseAcknowledgerChanged": 2048,
     "proof-registry/authority_policy_version_changed": 2048,
+    "proof-registry/batch_committed": 2048,
     "proof-registry/dispute_decision_committed_v2": 2048,
     "proof-registry/dispute_evidence_committed": 2048,
     "proof-registry/dispute_opened": 2048,

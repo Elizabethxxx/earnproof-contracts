@@ -4,6 +4,36 @@ All time-sensitive behavior reads `Env::ledger().timestamp()`. Tests set this
 value explicitly through the reusable `LedgerClock` fixture in
 `tests/time/src/lib.rs`.
 
+## Deadline Rules
+
+Every comparison goes through `packages/shared/src/deadlines.rs`. There are two
+rules:
+
+- **Half-open window** `[opens, closes)`. The action is allowed at `opens` and
+  refused at `closes`.
+- **Inclusive proof expiry**. A proof is valid at `expires_at` and expired one
+  second later.
+
+| Deadline | Clock | At the exact boundary |
+|---|---|---|
+| Proof validity | timestamp | still valid at `expires_at` |
+| Proof archival | timestamp | refused at `expires_at`, allowed after |
+| New or extended proof expiry | timestamp | refused when equal to now |
+| Delayed proof activation | timestamp | active at `activates_at` |
+| Dispute filing window | timestamp | open at `opens_at`, closed at `closes_at` |
+| Upgrade timelock | ledger | allowed at `earliest_execution` |
+| Upgrade approval expiry | ledger | expired at `expires_at` |
+| Critical and emergency proposals | ledger | expired at `expires_at` |
+| Delegated role | ledger | active at activation, expired at expiration |
+| Address rotation | ledger | expired at `expires_at_ledger` |
+| Admin transfer (recovery) | ledger | expired at `expires_at_ledger` |
+| Successor activation | ledger | allowed at `earliest_activation_ledger` |
+| Decommission grace | ledger | ended at `grace_ends_ledger` |
+
+When one window closes where another action opens, exactly one of them is
+allowed on any ledger. For example, an emergency proposal can be approved up to
+`expires_at - 1` and cleaned up from `expires_at`.
+
 ## Boundary Semantics
 
 | Check | Expression | Inclusive? | Boundary |
@@ -50,7 +80,10 @@ until that point.
 
 Ledger sequence is monotonic, but a later ledger may repeat or report a lower
 timestamp. Proof-registry therefore records a contract-local timestamp
-high-water mark whenever time-gated proof validity or revocation logic runs.
+high-water mark whenever proof registration, validity, archival, dispute filing
+or revocation compares a timestamp. Batch and delayed registration, archival and
+the dispute window previously used the raw timestamp, so a regression could
+accept an expired entry or reopen a closed window.
 The effective timestamp is `max(current_timestamp, observed_timestamp)`.
 Equal timestamps are idempotent, and a regression cannot reopen an expired
 proof or move terminal revocation metadata backward. This high-water mark
@@ -75,8 +108,9 @@ a now-deprecated schema remain valid; only new registrations are rejected.
 
 ## Test Coverage
 
-All tests are in `tests/time/src/lib.rs` and use the deterministic `LedgerClock`
-fixture (no wall-clock time).
+`tests/time/src/boundaries.rs` checks each deadline above before, at and after
+its boundary. The tests below are in `tests/time/src/lib.rs` and use the
+deterministic `LedgerClock` fixture. Neither file reads wall-clock time.
 
 | Test | What it verifies |
 |------|-----------------|

@@ -1,0 +1,18 @@
+{
+  "event": "batch_committed",
+  "contract": "proof-registry",
+  "contract_version": "0.1.0",
+  "schema_version": 1,
+  "topics": ["batch_committed"],
+  "payload": {
+    "operation": {"type": "BatchOperation", "description": "Batch entrypoint: 1 register, 2 issuer revoke, 3 admin revoke."},
+    "item_count": {"type": "u32", "description": "Number of entries in the batch."},
+    "state_revision": {"type": "u32", "description": "Registry epoch after the batch committed."},
+    "first_event_sequence": {"type": "u64", "description": "One-based sequence of the first item event across all committed batches."},
+    "last_event_sequence": {"type": "u64", "description": "Sequence of the last item event, inclusive."},
+    "digest": {"type": "BytesN<32>", "description": "Version 1 batch digest defined in docs/batch-digests.md."}
+  },
+  "emitted_by": "register_proofs_batch, revoke_proofs_batch, admin_revoke_proofs_batch",
+  "description": "Publishes one digest after the item events of a fully committed batch.",
+  "compatibility": "additive"
+}

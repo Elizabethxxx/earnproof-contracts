@@ -16,6 +16,12 @@ mod governance_receipts;
 mod canonical_map;
 
 #[cfg(test)]
+mod address_encoding;
+
+#[cfg(test)]
+mod batch_digest;
+
+#[cfg(test)]
 mod tests {
     use earnproof_shared::{LEGACY_COMMITMENT_ALGORITHM, SHA256_COMMITMENT_ALGORITHM_V1};
     use sha2::{Digest, Sha256};

@@ -23,7 +23,7 @@ Every contract exposes:
 
 Identifiers are bit indexes defined in
 [`packages/shared/src/capabilities.rs`](../packages/shared/src/capabilities.rs)
-(`CAPABILITY_REGISTRY`). Version 1 defines ids `0..=23`:
+(`CAPABILITY_REGISTRY`). Version 1 defines ids `0..=24`:
 
 | Id | Name | issuer-registry | proof-registry | protocol-config |
 |---|---|---|---|---|
@@ -51,6 +51,7 @@ Identifiers are bit indexes defined in
 | 21 | `deployment_identity` | yes | yes | yes |
 | 22 | `dependency_identity_validation` | | yes | |
 | 23 | `decommission_grace` | yes | yes | yes |
+| 24 | `build_features` | yes | yes | yes |
 
 ## Rules
 

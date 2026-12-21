@@ -26,11 +26,12 @@
     { "id": 20, "name": "storage_layout_query" },
     { "id": 21, "name": "deployment_identity" },
     { "id": 22, "name": "dependency_identity_validation" },
-    { "id": 23, "name": "decommission_grace" }
+    { "id": 23, "name": "decommission_grace" },
+    { "id": 24, "name": "build_features" }
   ],
   "contracts": {
-    "issuer-registry": [0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 19, 20, 21, 23],
-    "proof-registry": [1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 19, 20, 21, 22, 23],
-    "protocol-config": [0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 18, 19, 20, 21, 23]
+    "issuer-registry": [0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 19, 20, 21, 23, 24],
+    "proof-registry": [1, 2, 3, 4, 5, 6, 7, 8, 13, 14, 19, 20, 21, 22, 23, 24],
+    "protocol-config": [0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 18, 19, 20, 21, 23, 24]
   }
 }
