@@ -177,6 +177,15 @@
       "auth": "none"
     },
     {
+      "name": "get_build_features",
+      "inputs": [
+        { "name": "env", "type": "Env" }
+      ],
+      "output": "BuildFeatures",
+      "access": "public",
+      "auth": "none"
+    },
+    {
       "name": "has_capability",
       "inputs": [
         { "name": "env", "type": "Env" },

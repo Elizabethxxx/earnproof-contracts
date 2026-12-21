@@ -14,6 +14,7 @@ pub mod error_catalog;
 
 pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
 pub mod batch_digest;
+pub mod build_features;
 pub mod capabilities;
 pub mod decommission;
 pub mod deployment_identity;
@@ -22,6 +23,10 @@ pub mod storage_layout;
 pub use batch_digest::{
     BatchCommitment, BatchDigest, BatchOperation, BATCH_DIGEST_VERSION, BATCH_OUTCOME_REGISTERED,
     BATCH_OUTCOME_REVOKED,
+};
+pub use build_features::{
+    build_feature_flags, build_features, is_release_build, BuildFeatures, BUILD_FEATURES_VERSION,
+    BUILD_FLAG_DEBUG_ASSERTIONS, BUILD_FLAG_UPGRADE_STUBBED, KNOWN_BUILD_FLAGS_V1,
 };
 pub use capabilities::{
     capabilities_are_additive, capabilities_are_valid, capability_bit,
@@ -701,10 +706,13 @@ impl InterfaceVersion {
 ///
 /// 1.2.0 adds `get_capabilities`, `has_capability`, `get_storage_layout`,
 /// `get_deployment_identity`, and the decommission grace entrypoints.
-pub const ISSUER_REGISTRY_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 2, 0);
+/// 1.3.0 adds `get_build_features`.
+pub const ISSUER_REGISTRY_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 3, 0);
 
 /// The interface version implemented by `protocol-config`.
-pub const PROTOCOL_CONFIG_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 3, 0);
+///
+/// 1.4.0 adds `get_build_features`.
+pub const PROTOCOL_CONFIG_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 4, 0);
 
 /// Machine-readable bounds on supported event schema registry versions.
 #[contracttype]

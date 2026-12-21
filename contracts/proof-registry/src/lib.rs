@@ -5,6 +5,7 @@
 
 #[allow(unused_imports)]
 use earnproof_shared::{
+    build_feature_flags, build_features, BuildFeatures,
     BatchCommitment, BatchDigest, BatchOperation,
     consent_withdrawal_commitment, disclosure_consent_commitment, event_checkpoint,
     signed_intent_domain, EventAccumulatorCheckpoint,
@@ -70,6 +71,13 @@ pub trait IssuerRegistryInterface {
 pub trait DependencyTopologyInterface {
     fn get_dependencies(env: Env) -> Vec<Address>;
 }
+
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(
+    cfg!(any(test, feature = "testutils")),
+    cfg!(debug_assertions),
+);
 
 #[contract]
 pub struct ProofRegistryContract;
@@ -1204,6 +1212,12 @@ impl ProofRegistryContract {
             &operation,
             Self::get_contract_version(env),
         )
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range

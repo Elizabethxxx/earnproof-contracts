@@ -1,6 +1,7 @@
 #![no_std]
 
 use earnproof_shared::{
+    build_feature_flags, build_features, BuildFeatures,
     AdminTransferState, AdminTransferStatus, CompromisedSigningKeyRecord, ContractError,
     signed_intent_domain,
     GenesisRecord, GovernanceAssignmentState, GovernanceRole, GovernanceRoleAssignment,
@@ -25,6 +26,10 @@ use soroban_sdk::{contract, contractevent, contractimpl, contracttype, Address, 
 
 const ISSUER_ROTATION_EXPIRY_LEDGERS: u32 = 518_400;
 const MAX_BULK_SUSPENSION_BATCH: u32 = 20;
+
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(cfg!(test), cfg!(debug_assertions));
 
 #[contract]
 pub struct IssuerRegistryContract;
@@ -1048,6 +1053,12 @@ impl IssuerRegistryContract {
             &operation,
             Self::get_contract_version(env),
         )
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range

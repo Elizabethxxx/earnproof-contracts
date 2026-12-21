@@ -1,6 +1,7 @@
 #![no_std]
 
 use earnproof_shared::{
+    build_feature_flags, build_features, BuildFeatures,
     event_checkpoint, oldest_retained_sequence, signed_intent_domain, AdminTransferState, AdminTransferStatus,
     ConfigChangeCategory, ConfigChangeSummary, ContractError, CriticalAction, CriticalActionPolicy,
     CriticalActionProposal, GovernanceProposalSummary, BuildProvenanceRoot,
@@ -38,6 +39,10 @@ use soroban_sdk::{
     contract, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env, Symbol,
     Vec,
 };
+
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(cfg!(test), cfg!(debug_assertions));
 
 #[contract]
 pub struct ProtocolConfigContract;
@@ -1255,6 +1260,12 @@ impl ProtocolConfigContract {
 
     pub fn timelock_for_change(base_delay: u32, risk_increasing: bool) -> u32 {
         earnproof_shared::asymmetric_timelock(base_delay, risk_increasing)
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range
