@@ -1,6 +1,8 @@
 #![no_std]
 
 use earnproof_shared::{
+    deadlines::is_reached,
+    build_feature_flags, build_features, BuildFeatures,
     event_checkpoint, oldest_retained_sequence, signed_intent_domain, AdminTransferState, AdminTransferStatus,
     ConfigChangeCategory, ConfigChangeSummary, ContractError, CriticalAction, CriticalActionPolicy,
     CriticalActionProposal, GovernanceProposalSummary, BuildProvenanceRoot,
@@ -38,6 +40,10 @@ use soroban_sdk::{
     contract, contractevent, contractimpl, contracttype, xdr::ToXdr, Address, Bytes, BytesN, Env, Symbol,
     Vec,
 };
+
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(cfg!(test), cfg!(debug_assertions));
 
 #[contract]
 pub struct ProtocolConfigContract;
@@ -175,6 +181,7 @@ enum DataKey {
     MigrationFinalCheckpoint,
     /// Governance-triggered invariant audit receipt.
     GovernanceInvariantReceipt(BytesN<32>),
+    EventAccumulatorCheckpoint(EventDomain),
     /// Monotonic sequence per privileged operation domain.
     PrivilegedActionSequence(Symbol),
     /// Pending guardian set and its activation delay.
@@ -794,11 +801,12 @@ impl ProtocolConfigContract {
             .instance()
             .get(&DataKey::PendingAdminExpiresAt)
             .unwrap_or(0);
-        let state = if expires_at_ledger == 0 || env.ledger().sequence() >= expires_at_ledger {
-            AdminTransferState::Expired
-        } else {
-            AdminTransferState::Pending
-        };
+        let state =
+            if expires_at_ledger == 0 || is_reached(env.ledger().sequence(), expires_at_ledger) {
+                AdminTransferState::Expired
+            } else {
+                AdminTransferState::Pending
+            };
         AdminTransferStatus {
             state,
             pending_admin: Some(pending_admin),
@@ -1134,11 +1142,12 @@ impl ProtocolConfigContract {
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
             Some(record) => {
-                let state = if env.ledger().sequence() >= record.earliest_activation_ledger {
-                    SuccessorState::Ready
-                } else {
-                    SuccessorState::Pending
-                };
+                let state =
+                    if is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
+                        SuccessorState::Ready
+                    } else {
+                        SuccessorState::Pending
+                    };
                 SuccessorStatus {
                     state,
                     successor: Some(record.successor),
@@ -1179,7 +1188,7 @@ impl ProtocolConfigContract {
             .instance()
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
-            if env.ledger().sequence() < record.earliest_activation_ledger {
+            if !is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
                 return Err(ContractError::UpgradeTimelockNotElapsed);
             }
         }
@@ -1254,6 +1263,12 @@ impl ProtocolConfigContract {
 
     pub fn timelock_for_change(base_delay: u32, risk_increasing: bool) -> u32 {
         earnproof_shared::asymmetric_timelock(base_delay, risk_increasing)
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range
@@ -2661,11 +2676,36 @@ impl ProtocolConfigContract {
             .persistent()
             .get(&key)
             .ok_or(ContractError::ApprovalProposalNotFound)?;
-        if env.ledger().sequence() < proposal.expires_at {
+        if !is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::ApprovalProposalExpired);
         }
         env.storage().persistent().remove(&key);
         Ok(())
+    }
+
+    pub fn is_emergency_authorization_expired(env: Env, proposal_id: BytesN<32>) -> bool {
+        Self::get_emergency_proposal(env.clone(), proposal_id)
+            .map(|proposal| is_reached(env.ledger().sequence(), proposal.expires_at))
+            .unwrap_or(false)
+    }
+
+    pub fn purge_expired_emergency_authorizations(
+        env: Env,
+        proposal_ids: Vec<BytesN<32>>,
+    ) -> Result<u32, ContractError> {
+        if proposal_ids.len() > 50 {
+            return Err(ContractError::InvalidInput);
+        }
+        let mut purged = 0u32;
+        for proposal_id in proposal_ids.iter() {
+            if Self::is_emergency_authorization_expired(env.clone(), proposal_id.clone()) {
+                env.storage()
+                    .persistent()
+                    .remove(&DataKey::EmergencyActionProposal(proposal_id));
+                purged = purged.saturating_add(1);
+            }
+        }
+        Ok(purged)
     }
 
     pub fn approve_emergency_action(
@@ -2943,6 +2983,23 @@ impl ProtocolConfigContract {
             index += 1;
         }
         Ok(out)
+    }
+
+    pub fn get_governance_proposal_count(env: Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::CriticalActionProposalCount)
+            .unwrap_or(0)
+    }
+
+    pub fn get_governance_proposals_page(
+        env: Env,
+        cursor: u32,
+        limit: u32,
+    ) -> Result<(Vec<GovernanceProposalSummary>, u32, bool), ContractError> {
+        let proposals = Self::get_governance_proposals(env.clone(), cursor, limit)?;
+        let next_cursor = cursor.saturating_add(proposals.len());
+        Ok((proposals, next_cursor, next_cursor >= Self::get_governance_proposal_count(env)))
     }
 
     /// Returns the domain metadata for a V1 proposal, or `None` for a legacy
@@ -3554,6 +3611,28 @@ impl ProtocolConfigContract {
         })
     }
 
+    /// Persists an event accumulator checkpoint so indexers can resume from a
+    /// durable, explicitly committed anchor.
+    pub fn commit_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Result<EventAccumulatorCheckpoint, ContractError> {
+        let checkpoint = Self::get_event_accumulator_checkpoint(env.clone(), domain)?;
+        env.storage()
+            .persistent()
+            .set(&DataKey::EventAccumulatorCheckpoint(domain), &checkpoint);
+        Ok(checkpoint)
+    }
+
+    pub fn get_committed_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Option<EventAccumulatorCheckpoint> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::EventAccumulatorCheckpoint(domain))
+    }
+
     /// Total number of change-history entries ever appended. Also the cursor
     /// value a caller should pass to `get_config_history` to read only
     /// entries recorded after the most recent page it consumed.
@@ -3647,6 +3726,35 @@ impl ProtocolConfigContract {
         wasm_hash: BytesN<32>,
     ) -> Option<UpgradeSourceAttestation> {
         env.storage().persistent().get(&DataKey::UpgradeSourceAttestation(wasm_hash))
+    }
+
+    pub fn validate_upgrade_provenance(
+        env: Env,
+        wasm_hash: BytesN<32>,
+        source_attestation_hash: BytesN<32>,
+    ) -> Result<bool, ContractError> {
+        let attestation = Self::get_upgrade_source_attestation(env.clone(), wasm_hash.clone())
+            .ok_or(ContractError::InvalidState)?;
+        if attestation.source_attestation_hash != source_attestation_hash {
+            return Err(ContractError::InvalidInput);
+        }
+        if !Self::is_upgrade_allowed(env.clone(), wasm_hash)
+            || Self::get_build_provenance_root(env).is_none()
+        {
+            return Err(ContractError::InvalidState);
+        }
+        Ok(true)
+    }
+
+    pub fn is_upgrade_attestation_bound(env: Env, wasm_hash: BytesN<32>) -> bool {
+        env.storage()
+            .persistent()
+            .has(&DataKey::UpgradeSourceAttestation(wasm_hash))
+            && Self::get_build_provenance_root(env).is_some()
+    }
+
+    pub fn get_build_provenance_commitment(env: Env) -> Option<BytesN<32>> {
+        Self::get_build_provenance_root(env).map(|record| record.root)
     }
 
     /// Admin-only: add `wasm_hash` to the upgrade allowlist and record the
@@ -4666,7 +4774,7 @@ impl ProtocolConfigContract {
         env: &Env,
         proposal: &CriticalActionProposal,
     ) -> Result<(), ContractError> {
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::ApprovalProposalExpired);
         }
         Ok(())
@@ -4676,7 +4784,7 @@ impl ProtocolConfigContract {
         env: &Env,
         proposal: &EmergencyActionProposal,
     ) -> Result<(), ContractError> {
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::ApprovalProposalExpired);
         }
         Ok(())
@@ -4755,7 +4863,7 @@ impl ProtocolConfigContract {
         proposal: &CriticalActionProposal,
         signer: &Address,
     ) -> GovernanceApprovalEligibility {
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return GovernanceApprovalEligibility::ProposalExpired;
         }
         if proposal.approvals.contains(signer) {
@@ -7517,7 +7625,7 @@ mod test {
         let proposal = Self::get_multi_action_proposal(env.clone(), proposal_id.clone())
             .ok_or(ContractError::MultiActionProposalNotFound)?;
 
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::MultiActionProposalExpired);
         }
 
@@ -7577,7 +7685,7 @@ mod test {
         let proposal = Self::get_multi_action_proposal(env.clone(), proposal_id.clone())
             .ok_or(ContractError::MultiActionProposalNotFound)?;
 
-        if env.ledger().sequence() >= proposal.expires_at {
+        if is_reached(env.ledger().sequence(), proposal.expires_at) {
             return Err(ContractError::MultiActionProposalExpired);
         }
 

@@ -12,13 +12,30 @@ pub use policy_bindings::*;
 pub use storage_namespaces::{StorageClass, StorageNamespace, STORAGE_NAMESPACES};
 pub mod error_catalog;
 
+pub mod address_encoding;
+
 pub use error_catalog::{Domain, ErrorSpec, Retry, Status, ERROR_CATALOG};
+pub mod batch_digest;
+pub mod build_features;
 pub mod capabilities;
+pub mod deadlines;
 pub mod decommission;
 pub mod deployment_identity;
 pub mod query_snapshot;
+pub mod migration_state_roots;
+pub mod mutation_budgets;
+pub mod privileged_rate_limits;
 pub mod storage_layout;
+pub mod storage_namespace_versions;
 
+pub use batch_digest::{
+    BatchCommitment, BatchDigest, BatchOperation, BATCH_DIGEST_VERSION, BATCH_OUTCOME_REGISTERED,
+    BATCH_OUTCOME_REVOKED,
+};
+pub use build_features::{
+    build_feature_flags, build_features, is_release_build, BuildFeatures, BUILD_FEATURES_VERSION,
+    BUILD_FLAG_DEBUG_ASSERTIONS, BUILD_FLAG_UPGRADE_STUBBED, KNOWN_BUILD_FLAGS_V1,
+};
 pub use capabilities::{
     capabilities_are_additive, capabilities_are_valid, capability_bit,
     capability_report, capability_transition_is_allowed, classify_capability_transition,
@@ -43,6 +60,31 @@ pub use storage_layout::{
     StorageLayoutCompatibility, StorageLayoutStatus, ISSUER_REGISTRY_STORAGE_LAYOUT,
     LEGACY_STORAGE_LAYOUT, PROOF_REGISTRY_STORAGE_LAYOUT, PROTOCOL_CONFIG_STORAGE_LAYOUT,
     STORAGE_LAYOUT_STATUS_VERSION,
+};
+pub use migration_state_roots::{
+    advance_migration_roots, begin_migration_roots, complete_migration_roots,
+    compute_checkpoint_root, MigrationRootError, MigrationStateRoots, MIGRATION_STATE_ROOT_DOMAIN,
+    MIGRATION_STATE_ROOT_VERSION,
+};
+pub use mutation_budgets::{
+    consume_mutation_budget, mutation_window_start, next_mutation_window_start,
+    remaining_mutation_budget, validate_mutation_budget_policy, MutationBudgetError,
+    MutationBudgetPolicy, MutationBudgetUsage, MutationDomain, MAX_MUTATION_WINDOW_LEDGERS,
+    MUTATION_BUDGET_POLICY_VERSION,
+};
+pub use privileged_rate_limits::{
+    consume_privileged_operation, consume_privileged_operations,
+    default_privileged_rate_limit_policy, validate_privileged_rate_limit_policy,
+    PrivilegedLedgerUsage, PrivilegedOperation, PrivilegedRateLimitError,
+    PrivilegedRateLimitPolicy, DEFAULT_PRIVILEGED_OPERATION_LIMIT, DEFAULT_PRIVILEGED_TOTAL_LIMIT,
+    MAX_PRIVILEGED_LIMIT_PER_LEDGER, PRIVILEGED_RATE_LIMIT_VERSION,
+};
+pub use storage_namespace_versions::{
+    begin_namespace_advance, complete_namespace_advance, storage_namespace_status,
+    StorageNamespaceAdvance, StorageNamespaceCompatibility, StorageNamespaceError,
+    StorageNamespaceVersionStatus, ISSUER_REGISTRY_STORAGE_NAMESPACE, LEGACY_STORAGE_NAMESPACE,
+    MIN_COMPATIBLE_STORAGE_NAMESPACE, PROOF_REGISTRY_STORAGE_NAMESPACE,
+    PROTOCOL_CONFIG_STORAGE_NAMESPACE, STORAGE_NAMESPACE_STATUS_VERSION,
 };
 
 // Export upgrade approval types for use across all contracts
@@ -701,10 +743,13 @@ impl InterfaceVersion {
 ///
 /// 1.2.0 adds `get_capabilities`, `has_capability`, `get_storage_layout`,
 /// `get_deployment_identity`, and the decommission grace entrypoints.
-pub const ISSUER_REGISTRY_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 2, 0);
+/// 1.3.0 adds `get_build_features`.
+pub const ISSUER_REGISTRY_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 3, 0);
 
 /// The interface version implemented by `protocol-config`.
-pub const PROTOCOL_CONFIG_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 3, 0);
+///
+/// 1.4.0 adds `get_build_features`.
+pub const PROTOCOL_CONFIG_INTERFACE_VERSION: InterfaceVersion = InterfaceVersion::new(1, 4, 0);
 
 /// Machine-readable bounds on supported event schema registry versions.
 #[contracttype]
@@ -1031,15 +1076,15 @@ pub struct GovernanceRoleAssignment {
 
 impl GovernanceRoleAssignment {
     pub fn is_active_at(&self, ledger: u32) -> bool {
-        ledger >= self.activation_ledger
+        deadlines::is_reached(ledger, self.activation_ledger)
             && self
                 .expiration_ledger
-                .map(|expiration| ledger < expiration)
+                .map(|expiration| !deadlines::is_reached(ledger, expiration))
                 .unwrap_or(true)
     }
 
     pub fn is_pending_at(&self, ledger: u32) -> bool {
-        ledger < self.activation_ledger
+        !deadlines::is_reached(ledger, self.activation_ledger)
     }
 
     pub fn state_at(&self, ledger: u32) -> GovernanceAssignmentState {
@@ -1208,6 +1253,9 @@ pub enum IssuerError {
     InvalidAssuranceLevel = 213,
     /// A per-issuer monotonic sequence cannot be advanced without overflow.
     SequenceOverflow = 214,
+    /// A non-emergency issuer assurance downgrade requires the configured
+    /// notice/cooldown window to elapse before taking effect.
+    AssuranceDowngradeCooldownActive = 215,
     /// A requested capacity limit is below the current active-issuer usage and
     /// no explicit override was supplied.
     MaxBelowActiveUsage = 209,
@@ -2465,6 +2513,9 @@ pub const MAX_ISSUER_ASSURANCE_LEVEL: u32 = 255;
 pub const ISSUER_ASSURANCE_HISTORY_CAPACITY: u32 = 16;
 /// Maximum number of assurance history records returned by one query.
 pub const MAX_ISSUER_ASSURANCE_HISTORY_PAGE: u32 = 16;
+/// Maximum governed notice/cooldown window for non-emergency issuer assurance
+/// downgrades (~7 days at 5 seconds per ledger).
+pub const MAX_ASSURANCE_DOWNGRADE_COOLDOWN_LEDGERS: u32 = 120_960;
 
 /// Versioned issuer assurance tier committed by registry governance.
 ///
@@ -2478,6 +2529,29 @@ pub struct IssuerAssuranceLevelCommitment {
     pub assurance_level: u32,
     pub effective_ledger: u32,
     pub sequence: u32,
+}
+
+/// Lifecycle state of a scheduled non-emergency issuer assurance downgrade.
+#[contracttype]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum AssuranceDowngradeState {
+    Absent,
+    Pending,
+    Ready,
+}
+
+/// Immutable notice record for a scheduled non-emergency issuer assurance
+/// downgrade. `cooldown_ledgers` is snapshotted at schedule time so later
+/// policy changes never accelerate a pending downgrade.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingIssuerAssuranceDowngrade {
+    pub commitment_version: u32,
+    pub current_assurance_level: u32,
+    pub target_assurance_level: u32,
+    pub scheduled_at_ledger: u32,
+    pub effective_ledger: u32,
+    pub cooldown_ledgers: u32,
 }
 
 /// Maximum schema versions accepted by one bounded status query.

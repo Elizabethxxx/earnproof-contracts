@@ -82,7 +82,7 @@ pub fn decommission_phase_permits_mutation(phase: DecommissionPhase) -> bool {
 
 /// Whether a grace record may be finalized at `current_ledger`.
 pub fn can_finalize_decommission(state: &DecommissionState, current_ledger: u32) -> bool {
-    state.phase == DecommissionPhase::Grace && current_ledger >= state.grace_ends_ledger
+    state.phase == DecommissionPhase::Grace && crate::deadlines::is_reached(current_ledger, state.grace_ends_ledger)
 }
 
 #[cfg(test)]

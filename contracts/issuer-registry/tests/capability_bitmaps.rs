@@ -95,6 +95,10 @@ fn probe(env: &Env, client: &IssuerRegistryContractClient<'static>, capability: 
             client.get_decommission_state();
             true
         }
+        CAP_BUILD_FEATURES => {
+            client.get_build_features();
+            true
+        }
         _ => false,
     }
 }

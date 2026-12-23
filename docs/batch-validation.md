@@ -20,6 +20,9 @@ other private input. Preflight performs no authorization and makes no storage
 change. It is advisory: the mutating call revalidates current state and remains
 atomic if state changes between preflight and execution.
 
+A batch that commits also records an aggregate digest; see
+[batch-digests.md](batch-digests.md).
+
 Read-only issuer and schema status batches retain positional semantics:
 duplicates produce duplicate result positions. Their TTL renewal is idempotent
 and they change no counters, authorization, or events.

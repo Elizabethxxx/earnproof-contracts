@@ -5,6 +5,9 @@
 
 #[allow(unused_imports)]
 use earnproof_shared::{
+    deadlines::{is_future_expiry, is_proof_expired, is_reached, is_within_window},
+    build_feature_flags, build_features, BuildFeatures,
+    BatchCommitment, BatchDigest, BatchOperation,
     consent_withdrawal_commitment, disclosure_consent_commitment, event_checkpoint,
     signed_intent_domain, EventAccumulatorCheckpoint,
     is_interface_compatible, AdminTransferState, AdminTransferStatus, ApprovalQuery,
@@ -70,6 +73,13 @@ pub trait DependencyTopologyInterface {
     fn get_dependencies(env: Env) -> Vec<Address>;
 }
 
+/// Flags fixed when this artifact was compiled. The first condition mirrors
+/// the `cfg` that guards the WASM update in `upgrade_contract`.
+const BUILD_FLAGS: u64 = build_feature_flags(
+    cfg!(any(test, feature = "testutils")),
+    cfg!(debug_assertions),
+);
+
 #[contract]
 pub struct ProofRegistryContract;
 
@@ -112,6 +122,7 @@ enum DataKey {
     ConsentWithdrawal(u64),
     /// Marks a (proof, policy) pair as withdrawn; stores the withdrawal sequence.
     ConsentWithdrawalIndex(BytesN<32>, BytesN<32>),
+    EventAccumulatorCheckpoint(EventDomain),
     Successor,
     SuccessorActivationDelay,
     SuccessorNomination,
@@ -134,6 +145,8 @@ enum DataKey {
     /// Monotonic epoch, advanced once per externally visible proof mutation
     /// (registration, revocation, supersession, or archival change).
     RegistryEpoch,
+    /// Digest of the most recent committed proof batch.
+    LatestBatchCommitment,
     /// Greatest ledger timestamp observed by time-gated proof logic.
     ObservedTimestamp,
     /// Bounded auxiliary-payload metadata for a proof registered with a
@@ -310,6 +323,18 @@ pub struct ContractDecommissioned {
 pub struct ProofRegisteredInBatch {
     pub proof_id_hash: BytesN<32>,
     pub issuer_address: Address,
+}
+
+/// Emitted once at the end of every committed proof batch, after its per-item
+/// events. A batch that fails publishes nothing.
+#[contractevent]
+pub struct BatchCommitted {
+    pub operation: BatchOperation,
+    pub item_count: u32,
+    pub state_revision: u32,
+    pub first_event_sequence: u64,
+    pub last_event_sequence: u64,
+    pub digest: BytesN<32>,
 }
 
 /// Emitted once per proof successfully revoked via `revoke_proofs_batch` or
@@ -509,7 +534,7 @@ impl ProofRegistryContract {
         if record.expires_at != expected_expires_at {
             return Err(ProofError::MalformedInput);
         }
-        if new_expires_at <= Self::monotonic_timestamp(&env) {
+        if !is_future_expiry(Self::monotonic_timestamp(&env), new_expires_at) {
             return Err(ProofError::ProofExpired);
         }
         Self::require_auth(&record.issuer_address);
@@ -636,7 +661,7 @@ impl ProofRegistryContract {
         if record.status == ProofStatus::Revoked {
             return Err(ProofError::ProofAlreadyRevoked);
         }
-        if Self::monotonic_timestamp(&env) > record.expires_at {
+        if is_proof_expired(Self::monotonic_timestamp(&env), record.expires_at) {
             return Err(ProofError::ProofExpired);
         }
         Self::require_auth(&record.issuer_address);
@@ -857,6 +882,26 @@ impl ProofRegistryContract {
             sequence: range.latest_emitted,
             accumulator,
         })
+    }
+
+    pub fn commit_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Result<EventAccumulatorCheckpoint, ProofError> {
+        let checkpoint = Self::get_event_accumulator_checkpoint(env.clone(), domain)?;
+        env.storage()
+            .persistent()
+            .set(&DataKey::EventAccumulatorCheckpoint(domain), &checkpoint);
+        Ok(checkpoint)
+    }
+
+    pub fn get_committed_event_accumulator_checkpoint(
+        env: Env,
+        domain: EventDomain,
+    ) -> Option<EventAccumulatorCheckpoint> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::EventAccumulatorCheckpoint(domain))
     }
 
     fn ensure_not_decommissioned(env: &Env) -> Result<(), ProofError> {
@@ -1092,11 +1137,12 @@ impl ProofRegistryContract {
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
             Some(record) => {
-                let state = if env.ledger().sequence() >= record.earliest_activation_ledger {
-                    SuccessorState::Ready
-                } else {
-                    SuccessorState::Pending
-                };
+                let state =
+                    if is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
+                        SuccessorState::Ready
+                    } else {
+                        SuccessorState::Pending
+                    };
                 SuccessorStatus {
                     state,
                     successor: Some(record.successor),
@@ -1128,7 +1174,7 @@ impl ProofRegistryContract {
             .instance()
             .get::<_, SuccessorNominationRecord>(&DataKey::SuccessorNomination)
         {
-            if env.ledger().sequence() < record.earliest_activation_ledger {
+            if !is_reached(env.ledger().sequence(), record.earliest_activation_ledger) {
                 return Err(ProofError::MalformedInput);
             }
         }
@@ -1168,6 +1214,12 @@ impl ProofRegistryContract {
             &operation,
             Self::get_contract_version(env),
         )
+    }
+
+    /// Versioned compile-time feature flags of the deployed artifact. Constant,
+    /// read-only and never backed by storage.
+    pub fn get_build_features(_env: Env) -> BuildFeatures {
+        build_features(BUILD_FLAGS)
     }
 
     /// Whether this build implements `capability`. Undefined or out-of-range
@@ -1736,7 +1788,7 @@ impl ProofRegistryContract {
             return Err(ProofError::InvalidSchemaVersion);
         }
 
-        if expires_at <= Self::monotonic_timestamp(&env) {
+        if !is_future_expiry(Self::monotonic_timestamp(&env), expires_at) {
             return Err(ProofError::ProofExpired);
         }
 
@@ -2006,7 +2058,7 @@ impl ProofRegistryContract {
             return Err(ProofError::InvalidSchemaVersion);
         }
 
-        if expires_at <= Self::monotonic_timestamp(&env) {
+        if !is_future_expiry(Self::monotonic_timestamp(&env), expires_at) {
             return Err(ProofError::ProofExpired);
         }
 
@@ -2179,7 +2231,7 @@ impl ProofRegistryContract {
             return Err(ProofError::InvalidSchemaVersion);
         }
 
-        if expires_at <= env.ledger().timestamp() {
+        if !is_future_expiry(Self::monotonic_timestamp(&env), expires_at) {
             return Err(ProofError::ProofExpired);
         }
 
@@ -2319,15 +2371,16 @@ impl ProofRegistryContract {
             return Err(ProofError::IssuerInactive);
         }
 
-        let now = env.ledger().timestamp();
+        let now = Self::monotonic_timestamp(&env);
         let created_ledger = env.ledger().sequence();
+        let mut batch = BatchDigest::new(&env, BatchOperation::Register);
 
         for entry in entries.iter() {
             if entry.schema_version == 0 {
                 return Err(ProofError::InvalidSchemaVersion);
             }
 
-            if entry.expires_at <= now {
+            if !is_future_expiry(now, entry.expires_at) {
                 return Err(ProofError::ProofExpired);
             }
 
@@ -2385,9 +2438,10 @@ impl ProofRegistryContract {
                 issuer_address: issuer_address.clone(),
             }
             .publish(&env);
+            batch.push_registered(&issuer_address, &entry);
         }
 
-        Ok(())
+        Self::commit_batch(&env, batch)
     }
 
     pub fn commit_evidence_bundle(
@@ -2831,6 +2885,14 @@ impl ProofRegistryContract {
         Self::revoke_batch(env, proof_id_hashes, true)
     }
 
+    /// Commitment to the most recent committed batch, or `None` before the
+    /// first one.
+    pub fn get_latest_batch_commitment(env: Env) -> Option<BatchCommitment> {
+        env.storage()
+            .instance()
+            .get(&DataKey::LatestBatchCommitment)
+    }
+
     pub fn preflight_revoke_proofs_batch(
         env: Env,
         proof_id_hashes: Vec<BytesN<32>>,
@@ -2919,8 +2981,8 @@ impl ProofRegistryContract {
             record.issuer_address.require_auth();
         }
 
-        let now = env.ledger().timestamp();
-        let is_expired = now > record.expires_at;
+        let now = Self::monotonic_timestamp(&env);
+        let is_expired = is_proof_expired(now, record.expires_at);
         let is_revoked = record.status == ProofStatus::Revoked;
 
         if !is_expired && !is_revoked {
@@ -3023,10 +3085,10 @@ impl ProofRegistryContract {
         if record.status == ProofStatus::Revoked {
             return ProofValidity::Revoked;
         }
-        if now < record.activates_at {
+        if !is_reached(now, record.activates_at) {
             return ProofValidity::Pending(record.activates_at);
         }
-        if now > record.expires_at {
+        if is_proof_expired(now, record.expires_at) {
             return ProofValidity::Expired;
         }
         ProofValidity::Active
@@ -3061,7 +3123,7 @@ impl ProofRegistryContract {
             return ProofValidity::Revoked;
         }
 
-        if Self::monotonic_timestamp(&env) > record.expires_at {
+        if is_proof_expired(Self::monotonic_timestamp(&env), record.expires_at) {
             return ProofValidity::Expired;
         }
 
@@ -3318,11 +3380,12 @@ impl ProofRegistryContract {
             .instance()
             .get(&DataKey::PendingAdminExpiresAt)
             .unwrap_or(0);
-        let state = if expires_at_ledger == 0 || env.ledger().sequence() >= expires_at_ledger {
-            AdminTransferState::Expired
-        } else {
-            AdminTransferState::Pending
-        };
+        let state =
+            if expires_at_ledger == 0 || is_reached(env.ledger().sequence(), expires_at_ledger) {
+                AdminTransferState::Expired
+            } else {
+                AdminTransferState::Pending
+            };
         AdminTransferStatus {
             state,
             pending_admin: Some(pending_admin),
@@ -3375,7 +3438,7 @@ impl ProofRegistryContract {
     ) -> Result<ProofValidityDetails, ProofError> {
         let record = Self::get_proof(env.clone(), proof_id_hash)?;
         let is_valid = record.status == ProofStatus::Active
-            && Self::monotonic_timestamp(&env) <= record.expires_at;
+            && !is_proof_expired(Self::monotonic_timestamp(&env), record.expires_at);
         let revoked = record.status == ProofStatus::Revoked;
         // Timing is reported only for a revoked proof, so an active proof never
         // exposes a fabricated revocation time.
@@ -4127,10 +4190,10 @@ impl ProofRegistryContract {
         {
             if approval_timelock.wasm_hash == wasm_hash {
                 let current_ledger = env.ledger().sequence();
-                if current_ledger < approval_timelock.earliest_execution {
+                if !is_reached(current_ledger, approval_timelock.earliest_execution) {
                     panic!("timelock has not elapsed");
                 }
-                if current_ledger >= approval_timelock.expires_at {
+                if is_reached(current_ledger, approval_timelock.expires_at) {
                     panic!("upgrade approval expired");
                 }
                 let mut dependencies = Vec::new(&env);
@@ -4642,13 +4705,21 @@ impl ProofRegistryContract {
             None
         };
 
-        let now = env.ledger().timestamp();
+        let now = Self::monotonic_timestamp(&env);
         let policy_version = Self::get_authority_policy_version(env.clone());
         let role = if by_admin {
             RevocationActorRole::Admin
         } else {
             RevocationActorRole::Issuer
         };
+        let mut batch = BatchDigest::new(
+            &env,
+            if by_admin {
+                BatchOperation::AdminRevoke
+            } else {
+                BatchOperation::IssuerRevoke
+            },
+        );
 
         for proof_id_hash in proof_id_hashes.iter() {
             let key = DataKey::Proof(proof_id_hash.clone());
@@ -4692,6 +4763,7 @@ impl ProofRegistryContract {
                 policy_version,
             );
 
+            batch.push_revoked(&proof_id_hash, &revoked_by, policy_version, role);
             ProofRevokedInBatch {
                 proof_id_hash: proof_id_hash.clone(),
                 revoked_by,
@@ -4702,6 +4774,39 @@ impl ProofRegistryContract {
             .publish(&env);
         }
 
+        Self::commit_batch(&env, batch)
+    }
+
+    /// Seals a fully applied batch: advances the registry epoch once, records
+    /// the digest and publishes it. Runs last, so any earlier failure leaves
+    /// no digest, epoch change or event behind.
+    fn commit_batch(env: &Env, batch: BatchDigest) -> Result<(), ProofError> {
+        let previous_event_sequence = env
+            .storage()
+            .instance()
+            .get::<_, BatchCommitment>(&DataKey::LatestBatchCommitment)
+            .map(|latest| latest.last_event_sequence)
+            .unwrap_or(0);
+        let commitment = batch
+            .seal(
+                env,
+                &env.current_contract_address(),
+                Self::bump_registry_epoch(env),
+                previous_event_sequence,
+            )
+            .ok_or(ProofError::ProofCountOverflow)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::LatestBatchCommitment, &commitment);
+        BatchCommitted {
+            operation: commitment.operation,
+            item_count: commitment.item_count,
+            state_revision: commitment.state_revision,
+            first_event_sequence: commitment.first_event_sequence,
+            last_event_sequence: commitment.last_event_sequence,
+            digest: commitment.digest,
+        }
+        .publish(env);
         Ok(())
     }
 
@@ -4769,7 +4874,7 @@ impl ProofRegistryContract {
                     BatchValidationReason::InvalidSchemaVersion,
                 );
             }
-            if entry.expires_at <= env.ledger().timestamp() {
+            if !is_future_expiry(Self::monotonic_timestamp(env), entry.expires_at) {
                 return Self::invalid_batch(index, index, BatchValidationReason::Expired);
             }
             if !protocol.is_schema_version_approved(&entry.schema_version) {
@@ -4830,7 +4935,7 @@ impl ProofRegistryContract {
             .map_err(|_| ProofError::DisputeFilingWindowClosed)?;
         let policy =
             ProtocolConfigContractClient::new(env, &protocol_config).get_dispute_filing_policy();
-        let now = env.ledger().timestamp();
+        let now = Self::monotonic_timestamp(env);
         let anchor_timestamp = match policy.anchor {
             DisputeFilingAnchor::Created => Some(proof.created_at),
             DisputeFilingAnchor::Activated => Some(if proof.activates_at == 0 {
@@ -4861,12 +4966,12 @@ impl ProofRegistryContract {
         };
         let opens_at = anchor_timestamp.saturating_add(policy.opens_after_seconds);
         let closes_at = anchor_timestamp.saturating_add(policy.closes_after_seconds);
-        let status = if now < opens_at {
-            DisputeFilingStatus::NotYetOpen
-        } else if now >= closes_at {
+        let status = if is_within_window(now, opens_at, closes_at) {
+            DisputeFilingStatus::Eligible
+        } else if is_reached(now, closes_at) {
             DisputeFilingStatus::Closed
         } else {
-            DisputeFilingStatus::Eligible
+            DisputeFilingStatus::NotYetOpen
         };
         Ok(DisputeFilingEligibility {
             policy_version: policy.version,

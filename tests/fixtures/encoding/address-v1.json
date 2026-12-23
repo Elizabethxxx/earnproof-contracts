@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "domain": "earnproof.address.v1\\0",
+  "encoding": "canonical = kind byte (0 account, 1 contract) || payload_32; hash = SHA-256(domain || network_id_32 || canonical)",
+  "networks": {
+    "testnet": {
+      "passphrase": "Test SDF Network ; September 2015",
+      "networkId": "cee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd472"
+    },
+    "public": {
+      "passphrase": "Public Global Stellar Network ; September 2015",
+      "networkId": "7ac33997544e3175d266bd022439b22cdb16508c01163f26e5cb2a3e1045a979"
+    }
+  },
+  "vectors": [
+    {
+      "id": "account-low",
+      "kind": "account",
+      "strkey": "GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H",
+      "canonicalHex": "000101010101010101010101010101010101010101010101010101010101010101",
+      "hash": {
+        "testnet": "332cd24aaaf5318a778ca2d8aa98dc676e13c5b9ae8cea22dfc272f84e982d5b",
+        "public": "a28ec2ed07c31f34b24cdfc5089873aab783893bb5c06202b2b4c5dde784e4d2"
+      }
+    },
+    {
+      "id": "account-sequence",
+      "kind": "account",
+      "strkey": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX",
+      "canonicalHex": "00000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "hash": {
+        "testnet": "57433575ae567c1275399862e7e2c226aeb5a56a413717d6fd5f36f3502913fc",
+        "public": "511f6c15fb9f5b8d83981d93e8aa58f46e5054d7cbea62ea4b812b0df4a837d7"
+      }
+    },
+    {
+      "id": "account-high",
+      "kind": "account",
+      "strkey": "GD7777777777777777777777777777777777777777777777777773DB",
+      "canonicalHex": "00ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "hash": {
+        "testnet": "0abad4a89d1a0d6746249aad70e26db6c6bbaa16ab32edba68a2e6e1bed25ce6",
+        "public": "56a2efb040d31d8b7628a491403a1e921dbb6c6bdf4c777138c77eec905eac9b"
+      }
+    },
+    {
+      "id": "contract-low",
+      "kind": "contract",
+      "strkey": "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526",
+      "canonicalHex": "010101010101010101010101010101010101010101010101010101010101010101",
+      "hash": {
+        "testnet": "18c78335eb9577b82eff6fc73f01bd4cd26e68580f75c0042e1dd0febb6d7f55",
+        "public": "08f823898cf1ff3a50583c9992a6388a533a87022ec13969e39785ebdeb7fc1e"
+      }
+    },
+    {
+      "id": "contract-high",
+      "kind": "contract",
+      "strkey": "CD7777777777777777777777777777777777777777777777777767GY",
+      "canonicalHex": "01ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "hash": {
+        "testnet": "da7ab768197791ab086b63018d2c3b8ab35d872a3ecea9845ead22b21d7a5596",
+        "public": "6ca9aee11eef3b19523d874c6c8642bbb9afb3c547e2c2b2c232ecc5c1db8587"
+      }
+    }
+  ],
+  "canonicalOrder": [
+    "account-sequence",
+    "account-low",
+    "account-high",
+    "contract-low",
+    "contract-high"
+  ],
+  "invalid": [
+    {
+      "id": "lower-case",
+      "strkey": "gaaacaqdaqcqmbyibefawdanbyhraeiscmkbkfqxdamrugy4dupb7jzx"
+    },
+    {
+      "id": "one-lower-case-character",
+      "strkey": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZx"
+    },
+    {
+      "id": "bad-checksum",
+      "strkey": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZA"
+    },
+    {
+      "id": "altered-payload",
+      "strkey": "GAAACAQDAQAQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX"
+    },
+    {
+      "id": "truncated",
+      "strkey": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZ"
+    },
+    {
+      "id": "trailing-space",
+      "strkey": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX "
+    },
+    {
+      "id": "leading-space-same-length",
+      "strkey": " GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZ"
+    },
+    {
+      "id": "padded",
+      "strkey": "GAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX===="
+    },
+    {
+      "id": "outside-alphabet",
+      "strkey": "GAAAC1QDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX"
+    },
+    {
+      "id": "hex-payload",
+      "strkey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+    },
+    {
+      "id": "secret-seed-kind",
+      "strkey": "SAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC5MY"
+    },
+    {
+      "id": "muxed-account",
+      "strkey": "MAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAAAAAAAAAAAABAXI"
+    },
+    {
+      "id": "contract-prefix-with-account-checksum",
+      "strkey": "CAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7JZX"
+    },
+    {
+      "id": "empty",
+      "strkey": ""
+    }
+  ]
+}

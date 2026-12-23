@@ -49,7 +49,7 @@ pub const CONTRACTS: [&str; 3] = ["issuer-registry", "proof-registry", "protocol
 /// Adding a row here is the second half of adding a storage key; the first is
 /// adding the `DataKey` variant. Doing one without the other fails the tests in
 /// `tests/storage-keys/`.
-pub const STORAGE_NAMESPACES: [StorageNamespace; 106] = [
+pub const STORAGE_NAMESPACES: [StorageNamespace; 126] = [
     StorageNamespace {
         contract: "issuer-registry",
         namespace: "ActiveIssuerCount",
@@ -208,6 +208,22 @@ pub const STORAGE_NAMESPACES: [StorageNamespace; 106] = [
         arity: 1,
         class: StorageClass::Persistent,
         value: "u32",
+        owner: "registry operator",
+    },
+    StorageNamespace {
+        contract: "issuer-registry",
+        namespace: "AssuranceDowngradeCooldown",
+        arity: 0,
+        class: StorageClass::Instance,
+        value: "u32",
+        owner: "registry operator",
+    },
+    StorageNamespace {
+        contract: "issuer-registry",
+        namespace: "PendingIssuerAssuranceDowngrade",
+        arity: 1,
+        class: StorageClass::Persistent,
+        value: "PendingIssuerAssuranceDowngrade",
         owner: "registry operator",
     },
     StorageNamespace {
@@ -553,6 +569,14 @@ pub const STORAGE_NAMESPACES: [StorageNamespace; 106] = [
         class: StorageClass::Instance,
         value: "Address",
         owner: "deployment operator",
+    },
+    StorageNamespace {
+        contract: "proof-registry",
+        namespace: "LatestBatchCommitment",
+        arity: 0,
+        class: StorageClass::Instance,
+        value: "BatchCommitment",
+        owner: "issuer",
     },
     StorageNamespace {
         contract: "proof-registry",
